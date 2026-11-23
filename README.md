@@ -1,4 +1,4 @@
-# Tavşanın Mutfağı · Yönetim paneli
+# GlotKids · Yönetim paneli
 
 Uygulamanın (`../loplop`) içerik yönetimi. Bütün veri ve dosyalar sunucuda
 (`../loplop-server`); API anahtarları da orada. Panel bir **taslak** düzenler;
