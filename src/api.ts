@@ -555,8 +555,13 @@ export interface ProgressSummary { profiles: { label: string; stops: number; wor
 export interface Account {
   id: string; email: string; provider: string; createdAt: number; lastSignInAt: number | null; bannedUntil: number | null;
   admin: boolean; lastSeenAt: number | null;
+  /** Apple's sign-in kept to revoke it when the account is deleted (2026-11-27) */
+  appleKept: boolean;
   backup: { rev: number; bytes: number; updatedAt: number; device: string; summary: ProgressSummary } | null;
+  /** the games' answers kept with the account (2026-11-27) */
+  evidence: { rev: number; bytes: number; updatedAt: number; device: string; summary: EvidenceSummary } | null;
 }
+export interface EvidenceSummary { answers: number; sessions: number; profiles: number; lastAt: number | null }
 export interface AuditEntry { id: number; at: number; actor: string; action: string; target: string; detail: string }
 export const listAccounts = (page: number, perPage: number, q: string) =>
   req<{ users: Account[]; total: number | null; page: number; perPage: number }>(`/users?page=${page}&perPage=${perPage}&q=${enc(q)}`);

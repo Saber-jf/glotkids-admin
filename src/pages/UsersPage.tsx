@@ -26,7 +26,7 @@ const when = (t: number | null | undefined) => (t ? new Date(t).toLocaleString("
 const PROVIDER: Record<string, string> = { email: "E-posta kodu", google: "Google", apple: "Apple" };
 const ACTION: Record<string, string> = {
   "admin.add": "yönetici ekledi", "admin.remove": "yöneticilerden çıkardı", "admin.password": "şifre belirledi", "admin.rebind": "hesabı yeniden bağlandı",
-  "account.ban": "hesabı engelledi", "account.unban": "engeli kaldırdı", "account.delete": "hesabı sildi", "progress.delete": "ilerleme yedeğini sildi",
+  "account.ban": "hesabı engelledi", "account.unban": "engeli kaldırdı", "account.delete": "hesabı sildi", "progress.delete": "yedeği sildi", "apple.consent_revoked": "Apple ile girişi durdurdu",
 };
 
 export function UsersPage() {
@@ -35,7 +35,7 @@ export function UsersPage() {
   return (
     <>
       <PageHeader title="Kullanıcılar"
-        sub="Uygulamadaki ebeveyn hesapları, paneli açabilen yöneticiler ve hesaplarda yapılan her değişikliğin kaydı. Hesaplar Supabase'tedir; çocuk için ad ya da doğum tarihi tutulmaz, yalnız cihazın ilerleme belgesi yedeklenir." />
+        sub="Uygulamadaki ebeveyn hesapları, paneli açabilen yöneticiler ve hesaplarda yapılan her değişikliğin kaydı. Hesaplar Supabase'tedir; çocuk için ad ya da doğum tarihi tutulmaz, yalnız cihazın ilerleme belgesi ve oyunlardaki cevapları (ebeveyn alanı için) yedeklenir." />
       <Tabs defaultValue="accounts">
         <TabsList className="mb-5">
           <TabsTrigger value="accounts"><Users />Hesaplar</TabsTrigger>
@@ -114,6 +114,7 @@ function Accounts({ me }: { me: Me | null }) {
                       <TableCell>{u.backup
                         ? <span title={`${fmtSize(u.backup.bytes)} · ${u.backup.device || "cihaz?"}`}>
                             {p.length} çocuk · {Math.max(0, ...p.map((x) => x.stops))} durak · {Math.max(0, ...p.map((x) => x.words))} kelime
+                            {u.evidence && <span className="block text-xs text-muted-foreground" data-testid={`evidence-${u.email}`}>{u.evidence.summary.answers} cevap · {u.evidence.summary.sessions} oyun</span>}
                             <span className="block text-xs text-muted-foreground">{when(u.backup.updatedAt)}</span></span>
                         : <span className="text-muted-foreground">yok</span>}</TableCell>
                       <TableCell>{u.bannedUntil ? <Pill tone="bad">engelli</Pill> : <Pill tone="ok">etkin</Pill>}</TableCell>
@@ -121,7 +122,7 @@ function Accounts({ me }: { me: Me | null }) {
                         {!self && (u.bannedUntil
                           ? <Button size="sm" variant="outline" onClick={() => act(() => banAccount(u.id, false))} data-testid={`unban-${u.email}`}><CheckCircle2 />Engeli kaldır</Button>
                           : <Button size="sm" variant="outline" onClick={() => act(() => banAccount(u.id, true))} data-testid={`ban-${u.email}`}><Ban />Engelle</Button>)}
-                        {u.backup && <Button size="sm" variant="ghost" className="ml-1" onClick={() => setConfirm({ kind: "progress", user: u })}>Yedeği sil</Button>}
+                        {(u.backup || u.evidence) && <Button size="sm" variant="ghost" className="ml-1" onClick={() => setConfirm({ kind: "progress", user: u })}>Yedeği sil</Button>}
                         {!self && !u.admin && <Button size="sm" variant="ghost" className="ml-1 text-destructive" onClick={() => setConfirm({ kind: "delete", user: u })}
                                                       data-testid={`delete-${u.email}`}><Trash2 />Sil</Button>}
                       </TableCell>
@@ -156,10 +157,10 @@ function ConfirmAccount({ kind, user, onClose, onDone }: { kind: "delete" | "pro
   const [busy, setBusy] = React.useState(false);
   const del = kind === "delete";
   return (
-    <Modal title={del ? "Hesap silinsin mi?" : "İlerleme yedeği silinsin mi?"} onClose={onClose}
+    <Modal title={del ? "Hesap silinsin mi?" : "Yedek silinsin mi?"} onClose={onClose}
       description={del
-        ? "Hesap Supabase'ten ve bu sunucudan kalıcı olarak silinir; ilerleme yedeği de gider. Ebeveynin cihazındaki ilerleme kalır. Geri alınamaz."
-        : "Sunucudaki yedek silinir; hesap ve ebeveynin cihazındaki ilerleme kalır. Cihaz bir sonraki açılışta yeniden yedekler."}>
+        ? "Hesap Supabase'ten ve bu sunucudan kalıcı olarak silinir; ilerleme yedeği ve cevap kaydı da gider. Ebeveynin cihazındaki ilerleme kalır. Geri alınamaz."
+        : "Sunucudaki ilerleme yedeği ve cevap kaydı silinir; hesap ve ebeveynin cihazındaki ilerleme kalır. Cihaz bir sonraki açılışta yeniden yedekler."}>
       {del && <FormField label={`Onaylamak için e-postayı yazın: ${user.email}`}>
         <Input value={typed} onChange={(e) => setTyped(e.target.value)} data-testid="confirm-email" />
       </FormField>}
@@ -182,7 +183,9 @@ function AccountDetail({ id, onClose }: { id: string; onClose: () => void }) {
         <div className="space-y-5 text-sm">
           <dl className="grid gap-x-6 sm:grid-cols-2">
             <div><dt className="text-muted-foreground">Hesap kimliği</dt><dd className="font-mono text-xs">{d.id}</dd></div>
-            <div><dt className="text-muted-foreground">Giriş yöntemi</dt><dd>{PROVIDER[d.provider] ?? d.provider}</dd></div>
+            <div><dt className="text-muted-foreground">Giriş yöntemi</dt><dd>{PROVIDER[d.provider] ?? d.provider}
+              {d.provider === "apple" && <span className="block text-xs text-muted-foreground" data-testid="user-apple">
+                {d.appleKept ? "Apple bağlantısı saklı: silinince Apple'da iptal edilir" : "Apple bağlantısı saklı değil: uygulamadan silerken yeniden sorulur"}</span>}</dd></div>
             <div><dt className="text-muted-foreground">Kayıt</dt><dd>{when(d.createdAt)}</dd></div>
             <div><dt className="text-muted-foreground">Son giriş</dt><dd>{when(d.lastSignInAt)}</dd></div>
             <div><dt className="text-muted-foreground">Uygulamada son görülme</dt><dd>{when(d.lastSeenAt)}</dd></div>
@@ -199,6 +202,14 @@ function AccountDetail({ id, onClose }: { id: string; onClose: () => void }) {
                 ))}</TableBody>
               </Table>
             </>)}
+          </div>
+          <div>
+            <h3 className="mb-2 font-medium">Cevap kaydı</h3>
+            {!d.evidence ? <p className="text-muted-foreground">Kayıt yok.</p>
+              : <p className="text-muted-foreground" data-testid="user-evidence">
+                  {d.evidence.summary.answers} cevap · {d.evidence.summary.sessions} oyun · {d.evidence.summary.profiles} çocuk · son cevap {when(d.evidence.summary.lastAt)}
+                  <span className="block">Sürüm {d.evidence.rev} · {fmtSize(d.evidence.bytes)} · {d.evidence.device || "cihaz bilinmiyor"} · {when(d.evidence.updatedAt)}</span>
+                </p>}
           </div>
           <div>
             <h3 className="mb-2 font-medium">İşlem kaydı</h3>
