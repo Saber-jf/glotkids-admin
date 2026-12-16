@@ -46,6 +46,15 @@ export async function refreshMedia(): Promise<void> {
     MEDIA = m.token && m.expiresAt ? { token: m.token, expiresAt: m.expiresAt } : null;
   } catch { MEDIA = null; }
 }
+/**
+ * The token, renewed first if it has less than five minutes left. A sleeping
+ * laptop stops the 40-minute timer: woken an hour later the token is dead and
+ * every <audio> asks with it (2026-12-16: "Dinle" did nothing after sleep).
+ */
+export async function ensureMedia(): Promise<void> {
+  if (MEDIA && MEDIA.expiresAt - Date.now() > 5 * 60 * 1000) return;
+  await refreshMedia();
+}
 /** a server file address an <img>, <audio> or <video> can load */
 export function withKey(url: string): string {
   /* an address that already carries the token (assetUrl, then audioDuration) gets it once */
@@ -166,6 +175,9 @@ export const newJobId = () => `job-${Date.now().toString(36)}-${Math.random().to
 export interface Job { id: string; kind: string; status: "running" | "done" | "partial" | "failed" | "uncertain";
                        assets: Asset[]; errors: string[]; createdAt: number; updatedAt: number }
 export const tts = (body: unknown) => req<Asset & { jobId: string }>("/ai/eleven/tts", json("POST", body));
+/** a sound effect (paid): ElevenLabs' text-to-sound; `duration_seconds` null lets the model choose */
+export const sfxGen = (body: { text: string; duration_seconds: number | null; prompt_influence: number; loop: boolean; name: string; jobId: string }) =>
+  req<Asset & { jobId: string }>("/ai/eleven/sfx", json("POST", body));
 export interface ElevenModel { model_id: string; name: string; languages: string[] }
 export const listModels = () => req<ElevenModel[]>("/ai/eleven/models");
 /** voice design (paid): previews of a described voice, each with the id to keep it by */
@@ -364,13 +376,13 @@ export type Channel = "test" | "production";
 export const CHANNELS: Channel[] = ["test", "production"];
 export interface Release { id: number; note: string; assets: number; bytes: number; createdAt: number; channels: Channel[] }
 export interface Diff { added: string[]; changed: string[]; removed: string[]; newBytes: number }
-export interface DraftIssue extends Issue { item: string; kind: "game" | "category" | "clip" | "asset" | "roadmap" | "pack" | "mascot" | "song" | "font" | "palette" | "songvideo" }
+export interface DraftIssue extends Issue { item: string; kind: "game" | "category" | "clip" | "asset" | "roadmap" | "pack" | "mascot" | "song" | "font" | "palette" | "songvideo" | "sound" }
 export interface Draft {
   issues: DraftIssue[]; blocked: boolean;
   /** what was shown: publishing sends it back and is refused if the draft moved on (A03) */
   fingerprint: string;
   diff: Record<Channel, Diff>;
-  counts: { games: number; categories: number; words: number; clips: number; assets: number; bytes: number; songs?: number; mascots?: number; fonts?: number; palette?: string;
+  counts: { games: number; categories: number; words: number; clips: number; assets: number; bytes: number; songs?: number; mascots?: number; fonts?: number; palette?: string; sounds?: number;
             /** the "Şarkılar" films, and the bytes of them a phone fetches only when one is watched */
             songVideos?: number; lazyBytes?: number };
   manifest: {

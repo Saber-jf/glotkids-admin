@@ -125,6 +125,27 @@ export interface WorkshopTake {
   speed?: number; stability?: number;
 }
 
+/* ── the sound effects (the studio's "Efektler" tab, 2026-12-16) ───────────── */
+
+/** one try at a sound: made by ElevenLabs or brought in as a file */
+export interface SfxTake { id: string; asset: string; source: "eleven" | "upload"; prompt: string; createdAt: number }
+/** a sound of the list (`sfx.ts`): its tries, and the try chosen for each variant */
+export interface SfxEntry {
+  /** what was last asked of ElevenLabs, if changed from the list's */
+  prompt?: string;
+  duration?: number | null;
+  influence?: number;
+  takes: SfxTake[];
+  /** one place per variant (right-1 … right-5); null: not chosen yet */
+  chosen: (string | null)[];
+  /** "Uygulamaya gönder": the chosen takes travel with the next release and
+   *  replace the app's own files of this sound */
+  live?: boolean;
+  /** a chosen take as the phone plays it, by the take's file: the file
+   *  prepared from it (`lib/soundprep.ts`), or only its level */
+  ready?: Record<string, { asset?: string; gain?: number }>;
+}
+
 /* ── the image studio ─────────────────────────────────────────────────────── */
 
 export type ImageProvider = "openai" | "gemini";
@@ -170,6 +191,7 @@ export interface Db {
   /** the ElevenLabs dictionary made from `pron` (`hash` says from which list) */
   pronDict?: { id: string; version: string | null; hash: string };
   workshop: WorkshopTake[];
+  sfx: Record<string, SfxEntry>;
 }
 
 /** a word's recording slots (server: `vocab.ts` → SLOTS), and who says each */

@@ -72,14 +72,14 @@ export function Publish() {
 
   const head = (c: Channel) => rel?.channels.find((x) => x.name === c)?.release ?? null;
   const nameOf = (kind: DraftIssue["kind"], id: string) => kind === "roadmap" ? `harita sırası ${id}`
-    : kind === "pack" ? `paket ${id}` : kind === "mascot" ? `maskot ${id}` : kind === "song" ? `şarkı ${id}` : kind === "songvideo" ? `şarkı videosu ${id}` : kind === "game"
+    : kind === "pack" ? `paket ${id}` : kind === "mascot" ? `maskot ${id}` : kind === "song" ? `şarkı ${id}` : kind === "songvideo" ? `şarkı videosu ${id}` : kind === "sound" ? `ses ${id}` : kind === "game"
     ? games.games.find((g) => g.id === id)?.name ?? id
     : kind === "category" ? cats.categories.find((c) => c.id === id)?.title ?? id
     : kind === "asset" ? `dosya ${id}` : `kayıt ${id}`;
   /* UX02: every issue links to the form that fixes it */
   const linkOf = (kind: DraftIssue["kind"], id: string): string | null => kind === "category" ? `/kategoriler/${id}`
     : kind === "game" ? `/oyunlar/${id}` : kind === "roadmap" ? `/yol-haritasi/${id}` : kind === "pack" ? `/paketler/${id}`
-    : kind === "mascot" ? `/maskotlar/${id}` : kind === "song" ? `/muzik/${id}` : kind === "songvideo" ? "/sarki-videolari" : kind === "clip" ? "/ses-studyosu" : null;
+    : kind === "mascot" ? `/maskotlar/${id}` : kind === "song" ? `/muzik/${id}` : kind === "songvideo" ? "/sarki-videolari" : kind === "sound" ? "/ses-studyosu?sekme=efektler" : kind === "clip" ? "/ses-studyosu" : null;
   const errors = draft?.issues.filter((i) => i.level === "error") ?? [];
   const warns = draft?.issues.filter((i) => i.level === "warn") ?? [];
   const vsTest = draft?.diff.test;
@@ -148,6 +148,7 @@ export function Publish() {
                 <Count n={draft.counts.words} label="kelime" />
                 <Count n={draft.counts.clips} label="kayıt" />
                 {!!draft.counts.songs && <Count n={draft.counts.songs} label="şarkı" />}
+                {!!draft.counts.sounds && <Count n={draft.counts.sounds} label="ses efekti / müzik" />}
                 {!!draft.counts.mascots && <Count n={draft.counts.mascots} label="maskot" />}
                 {!!draft.counts.fonts && <Count n={draft.counts.fonts} label="yazı tipi" />}
                 {!!draft.counts.palette && <Count n={draft.counts.palette} label="renk paleti" />}

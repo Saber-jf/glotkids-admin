@@ -269,5 +269,5 @@ const voices: VoiceProfile[] = [
 export function seed(): Db {
   return { version: 1, assets: [], voices, lines, takes: [], directions: {}, seed: 4242, gens: [],
            imageSettings: { provider: "openai", openaiModel: "gpt-image-1", geminiModel: "gemini-2.5-flash-image" },
-           languages: [], i18n: {}, localeApproved: {}, pron: {}, workshop: [] };
+           languages: [], i18n: {}, localeApproved: {}, pron: {}, workshop: [], sfx: {} };
 }

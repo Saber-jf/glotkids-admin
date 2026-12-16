@@ -14,7 +14,7 @@
  */
 import React from "react";
 import { KeyRound, LogIn, ShieldX } from "lucide-react";
-import { AUTH_EVENT, ApiError, FORBIDDEN_EVENT, getKeys, refreshMedia, setToken } from "../api";
+import { AUTH_EVENT, ApiError, FORBIDDEN_EVENT, ensureMedia, getKeys, refreshMedia, setToken } from "../api";
 import { loadAuthConfig, signInPassword, signInWith, signOut, signedInEmail, startAuth, type AuthConfig } from "../lib/auth";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -58,7 +58,14 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
     })();
     /* renewed well before its hour is up */
     const t = setInterval(() => { void refreshMedia(); }, 40 * 60 * 1000);
-    return () => { window.removeEventListener(AUTH_EVENT, need); window.removeEventListener(FORBIDDEN_EVENT, forbidden); clearInterval(t); };
+    /* and at once when the tab comes back (a sleeping laptop stops the timer) */
+    const back = () => { if (document.visibilityState === "visible") void ensureMedia(); };
+    document.addEventListener("visibilitychange", back);
+    window.addEventListener("focus", back);
+    return () => {
+      window.removeEventListener(AUTH_EVENT, need); window.removeEventListener(FORBIDDEN_EVENT, forbidden); clearInterval(t);
+      document.removeEventListener("visibilitychange", back); window.removeEventListener("focus", back);
+    };
   }, []);
   if (state === "checking") return null;
   if (state === "ok") return <>{children}</>;

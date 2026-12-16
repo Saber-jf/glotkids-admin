@@ -1685,6 +1685,66 @@ try {
     await p.close();
   }
 
+  /* ── Ses stüdyosu · Efektler: the list, a sound's description, a file, a variant ─ */
+  console.log("\nSes efektleri · liste, tarif, yükleme, çeşit");
+  {
+    const p = await tab();
+    await p.setViewport({ width: 1440, height: 1400 });
+    await p.goto(`${WEB}/ses-studyosu?sekme=efektler`, { waitUntil: "networkidle0" });
+    ok("sekme açılır, liste ve nasıl çalışır görünür", !!(await until(async () => {
+      const t = await text(p);
+      return /Nasıl çalışır|tek tek hazırlanır/.test(t) && !!(await p.$('[data-testid="sfx-item-right"]'));
+    })));
+    ok("anahtar yokken deneme düğmesi kapalı, uyarı var", !!(await until(async () =>
+      p.evaluate(() => !!document.querySelector('[data-testid="sfx-generate"]')?.disabled && /anahtarı girilmemiş/.test(document.body.innerText)))));
+    await p.click('[data-testid="sfx-item-dog"]');
+    ok("seçilen sesin tarifi görünür", !!(await until(async () =>
+      p.evaluate(() => document.querySelector('[data-testid="sfx-prompt"]')?.value === "puppy bark happy"))));
+    await typeInto(p, '[data-testid="sfx-prompt"]', "tiny happy puppy bark, cute, cartoon");
+    ok("değiştirilen tarif o ses için saklanır", !!(await until(async () =>
+      (await api("GET", "/api/db")).body.db.sfx?.dog?.prompt === "tiny happy puppy bark, cute, cartoon", 10000)));
+    /* a real sound: 0.2 s of silence, then 0.3 s of a quiet 440 Hz tone (a WAV
+       the browser can decode, so "Uygulamaya gönder" can prepare it) */
+    const f = path.join(data, "dog-try.wav");
+    {
+      const sr = 22050, n = Math.floor(sr * 0.5), b = Buffer.alloc(44 + n * 2);
+      b.write("RIFF", 0); b.writeUInt32LE(36 + n * 2, 4); b.write("WAVEfmt ", 8); b.writeUInt32LE(16, 16);
+      b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(sr, 24); b.writeUInt32LE(sr * 2, 28);
+      b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write("data", 36); b.writeUInt32LE(n * 2, 40);
+      for (let i = Math.floor(sr * 0.2); i < n; i++) b.writeInt16LE(Math.round(Math.sin(2 * Math.PI * 440 * i / sr) * 1500), 44 + i * 2);
+      writeFileSync(f, b);
+    }
+    const input = await p.$('[data-testid="sfx-file"]');
+    await input.uploadFile(f);
+    ok("yüklenen dosya deneme olur", !!(await until(async () => (await p.$$('[data-testid="sfx-take"]')).length === 1)));
+    await clickText(p, "1", '[data-testid="sfx-take"] button');
+    ok("numaraya basınca çeşidin yerine konur ve saklanır", !!(await until(async () => {
+      const e = (await api("GET", "/api/db")).body.db.sfx?.dog;
+      return e?.chosen?.[0] && e.chosen[0] === e.takes[0].asset;
+    }, 10000)));
+    ok("listede ilerleme yazar (1/4)", !!(await until(async () =>
+      p.evaluate(() => /1\/4/.test(document.querySelector('[data-testid="sfx-item-dog"]')?.innerText ?? "")))));
+    ok("gönderilmeden önce: uygulama kendi sesini çalıyor", !!(await until(async () =>
+      p.evaluate(() => /Uygulama kendi sesini çalıyor/.test(document.querySelector('[data-testid="sfx-live"]')?.innerText ?? "")))));
+    await p.click('[data-testid="sfx-live-toggle"]');
+    const ready = await until(async () => {
+      const e = (await api("GET", "/api/db")).body.db.sfx?.dog;
+      const r = e?.live && e.ready?.[e.chosen[0]];
+      return r?.asset ? r.asset : null;
+    }, 15000);
+    ok("\"Uygulamaya gönder\": ses gönderilir ve çeşit telefona hazırlanır (ayrı bir dosya)", !!ready);
+    const made = ready ? await fetch(`${API}/api/assets/${ready}`, { headers: { Authorization: `Bearer ${TOKEN}` } }) : null;
+    const bytes = made ? Buffer.from(await made.arrayBuffer()) : Buffer.alloc(0);
+    /* the file was half a second, 0.2 s of it silence: cut to the tone it is
+       0.3 s and a short tail (at whatever rate the browser decoded it to) */
+    const secs = bytes.length > 44 ? (bytes.length - 44) / 2 / bytes.readUInt32LE(24) : 0;
+    ok("hazırlanan dosya WAV ve baştaki sessizlik kırpılmış", bytes.subarray(0, 4).toString() === "RIFF" && secs > 0.25 && secs < 0.42, `${secs.toFixed(3)} sn`);
+    const draft = (await api("GET", "/api/releases/draft")).body;
+    ok("yayın taslağı sesi sayar ya da envanter sesi bilmiyorsa atlar", draft.counts?.sounds === 1 || draft.counts?.sounds === 0, JSON.stringify(draft.counts));
+    if (process.env.SFX_SHOT) await p.screenshot({ path: process.env.SFX_SHOT, fullPage: true });
+    await p.close();
+  }
+
   ok("hiçbir sayfada yakalanmamış hata yok", errors.length === 0, errors.slice(0, 3).join(" | "));
 } catch (e) {
   fail++; console.error("  HATA  beklenmeyen:", e);

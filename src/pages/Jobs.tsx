@@ -61,7 +61,7 @@ export function Jobs() {
                     <IconTile tone={st.tone} size="sm"><Icon className={cn(j.status === "running" && "animate-spin")} /></IconTile>
                     <div className="min-w-0 flex-1 space-y-2">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-medium">{j.kind === "tts" ? "Ses" : j.kind === "images" ? "Görsel" : j.kind}</span>
+                        <span className="font-medium">{j.kind === "tts" ? "Ses" : j.kind === "sfx" ? "Ses efekti" : j.kind === "images" ? "Görsel" : j.kind}</span>
                         <Pill tone={st.tone}>{st.label}</Pill>
                         <code className="text-xs text-muted-foreground">{j.id}</code>
                         <span className="ml-auto text-xs text-muted-foreground">{new Date(j.createdAt).toLocaleString("tr")}</span>

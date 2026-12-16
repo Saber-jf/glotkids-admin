@@ -22,7 +22,7 @@ import { audioDuration, findPause } from "./blobs";
 import { seed } from "./seed";
 import { APP_GROUP, isFrame, midBlank } from "./studio";
 import { useVocab } from "./vocab";
-import type { Asset, AssetKind, Db, Direction, FixedLine, GenImage, ImageSettings, Language, Take, VoiceProfile, WorkshopTake } from "./types";
+import type { Asset, AssetKind, Db, Direction, FixedLine, GenImage, ImageSettings, Language, Take, VoiceProfile, WorkshopTake, SfxEntry, SfxTake } from "./types";
 
 const KEY = "loplop-admin/db";
 
@@ -102,16 +102,28 @@ interface Store {
   setPronDict: (d: Db["pronDict"]) => void;
   addWorkshop: (w: Omit<WorkshopTake, "id" | "createdAt">) => void;
   removeWorkshop: (id: string) => void;
+  /** a sound effect: its settings, a new try, a try gone, a try put in (or out of) a variant's place */
+  setSfx: (id: string, patch: Partial<Pick<SfxEntry, "prompt" | "duration" | "influence">>) => void;
+  addSfxTake: (id: string, t: Omit<SfxTake, "id" | "createdAt">) => void;
+  removeSfxTake: (id: string, take: string) => void;
+  chooseSfx: (id: string, slot: number, asset: string | null, count: number) => void;
+  /** send this sound's chosen takes to the app, or stop sending them */
+  liveSfx: (id: string, on: boolean) => void;
+  /** a chosen take's prepared file or level (null: forget it) */
+  readySfx: (id: string, from: string, r: { asset?: string; gain?: number } | null) => void;
 }
 
 const Ctx = React.createContext<Store | null>(null);
+
+/** a sound's entry, empty when nothing was done to it yet */
+const sfxOf = (d: Db, id: string): SfxEntry => d.sfx[id] ?? { takes: [], chosen: [] };
 
 /** what is saved: the studio's own parts, never the file list */
 const docOf = (db: Db) => ({
   version: 1 as const, voices: db.voices, lines: db.lines, takes: db.takes, directions: db.directions,
   seed: db.seed, gens: db.gens, imageSettings: db.imageSettings,
   languages: db.languages, i18n: db.i18n, localeApproved: db.localeApproved, pron: db.pron,
-  ...(db.pronDict ? { pronDict: db.pronDict } : {}), workshop: db.workshop,
+  ...(db.pronDict ? { pronDict: db.pronDict } : {}), workshop: db.workshop, sfx: db.sfx,
 });
 
 /** a document from the server, filled in where it predates a newer part */
@@ -121,7 +133,7 @@ function complete(db: Partial<Db>, assets: Asset[]): Db {
            takes: db.takes ?? [], directions: db.directions ?? {}, seed: db.seed ?? s.seed,
            gens: db.gens ?? [], imageSettings: db.imageSettings ?? s.imageSettings,
            languages: db.languages ?? [], i18n: db.i18n ?? {}, localeApproved: db.localeApproved ?? {},
-           pron: db.pron ?? {}, pronDict: db.pronDict, workshop: db.workshop ?? [] };
+           pron: db.pron ?? {}, pronDict: db.pronDict, workshop: db.workshop ?? [], sfx: db.sfx ?? {} };
 }
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
@@ -466,6 +478,34 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setPronDict: (p) => setDb((d) => ({ ...d, pronDict: p })),
     addWorkshop: (w) => setDb((d) => ({ ...d, workshop: [{ ...w, id: uid("ws"), createdAt: Date.now() }, ...d.workshop] })),
     removeWorkshop: (id) => setDb((d) => ({ ...d, workshop: d.workshop.filter((x) => x.id !== id) })),
+    setSfx: (id, patch) => setDb((d) => ({ ...d, sfx: { ...d.sfx, [id]: { ...sfxOf(d, id), ...patch } } })),
+    addSfxTake: (id, tk) => setDb((d) => {
+      const e = sfxOf(d, id);
+      return { ...d, sfx: { ...d.sfx, [id]: { ...e, takes: [{ ...tk, id: uid("sx"), createdAt: Date.now() }, ...e.takes] } } };
+    }),
+    removeSfxTake: (id, take) => setDb((d) => {
+      const e = sfxOf(d, id);
+      const gone = e.takes.find((x) => x.id === take)?.asset;
+      return { ...d, sfx: { ...d.sfx, [id]: { ...e, takes: e.takes.filter((x) => x.id !== take),
+                                               chosen: e.chosen.map((c) => (c === gone ? null : c)) } } };
+    }),
+    chooseSfx: (id, slot, asset, count) => setDb((d) => {
+      const e = sfxOf(d, id);
+      const chosen = Array.from({ length: count }, (_, i) => e.chosen[i] ?? null).map((c) => (c === asset ? null : c));
+      chosen[slot] = asset;
+      /* what was prepared belongs to a take IN A PLACE (a ladder's note):
+         a take that moved or left is prepared again */
+      const ready = Object.fromEntries(Object.entries(e.ready ?? {}).filter(([from]) => chosen.includes(from) && from !== asset
+        && chosen.indexOf(from) === e.chosen.indexOf(from)));
+      return { ...d, sfx: { ...d.sfx, [id]: { ...e, chosen, ready } } };
+    }),
+    liveSfx: (id, on) => setDb((d) => ({ ...d, sfx: { ...d.sfx, [id]: { ...sfxOf(d, id), live: on } } })),
+    readySfx: (id, from, r) => setDb((d) => {
+      const e = sfxOf(d, id);
+      const ready = { ...(e.ready ?? {}) };
+      if (r) ready[from] = r; else delete ready[from];
+      return { ...d, sfx: { ...d.sfx, [id]: { ...e, ready } } };
+    }),
   };
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>;
 }

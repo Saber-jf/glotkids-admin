@@ -4,7 +4,8 @@
  */
 import React from "react";
 import { Drama, FileAudio, FileVideo, ImagePlus, Library, Pause, Play, Trash2, Upload, Type } from "lucide-react";
-import { useAssetUrl } from "../blobs";
+import { urlOf, useAssetUrl } from "../blobs";
+import { ensureMedia, refreshMedia } from "../api";
 import { useStore } from "../store";
 import type { Asset, AssetKind } from "../types";
 import { cn } from "@/lib/utils";
@@ -37,21 +38,47 @@ export function Thumb({ asset, size = 56 }: { asset?: Asset; size?: number }) {
   );
 }
 
-/** a tiny play/pause for one sound */
+/**
+ * a tiny play/pause for one sound. The address is made when it is pressed,
+ * not when the row is drawn: a row drawn before the laptop slept holds a
+ * media token that has run out by now, and the server refuses it. A refusal
+ * still gets one retry with a fresh token.
+ */
 export function PlayButton({ asset }: { asset?: Asset }) {
-  const url = useAssetUrl(asset);
   const ref = React.useRef<HTMLAudioElement | null>(null);
   const [on, setOn] = React.useState(false);
+  const [bad, setBad] = React.useState(false);
+  const retried = React.useRef(false);
   if (!asset || asset.kind !== "audio") return null;
+  const start = async () => {
+    const a = ref.current; if (!a) return;
+    if (on) { a.pause(); a.currentTime = 0; return; }
+    await ensureMedia();
+    const url = urlOf(asset);
+    if (!url) return;
+    if (a.getAttribute("src") !== url) a.src = url;
+    retried.current = false; setBad(false);
+    a.play().catch(() => { /* the error event retries */ });
+  };
+  const failed = async () => {
+    const a = ref.current; if (!a || !a.getAttribute("src")) return;
+    if (retried.current) { setBad(true); setOn(false); return; }
+    retried.current = true;
+    await refreshMedia();
+    const url = urlOf(asset);
+    if (!url) { setBad(true); return; }
+    a.src = url;
+    a.play().catch(() => {});
+  };
   return (
     <>
-      <Button type="button" size="icon-sm" disabled={!url} className="shrink-0 rounded-full"
-        onClick={() => { const a = ref.current; if (!a) return; if (on) { a.pause(); a.currentTime = 0; } else a.play(); }}
-        aria-label={on ? "Durdur" : "Dinle"}>
+      <Button type="button" size="icon-sm" className="shrink-0 rounded-full" variant={bad ? "destructive" : "default"}
+        onClick={() => { void start(); }}
+        aria-label={on ? "Durdur" : "Dinle"} title={bad ? "Ses açılamadı; sayfayı yenileyin." : undefined}>
         {on ? <Pause /> : <Play className="ml-0.5" />}
       </Button>
-      {url && <audio ref={ref} src={url} onPlay={() => setOn(true)} onPause={() => setOn(false)}
-                     onEnded={() => setOn(false)} />}
+      <audio ref={ref} preload="none" onPlay={() => setOn(true)} onPause={() => setOn(false)}
+             onEnded={() => setOn(false)} onError={() => { void failed(); }} />
     </>
   );
 }

@@ -19,6 +19,7 @@ import { wordSlot } from "../store";
 import { WordEditor } from "../components/WordEditor";
 import { APP_LANG, DELIVERY, MODELS, costOf, enSpeedOf, generate, isFrame, langName, midBlank, marksOf, modelOf, script, sentText, statusOf, tagsWork, unmarked, type Line, type Status } from "../studio";
 import { Languages, Pronunciation, Workshop } from "./VoiceWorkshop";
+import { SoundEffects } from "./SoundEffects";
 import { credits, listVoices, newJobId, type Voice } from "../api";
 import { KeyCard, useKeys } from "../components/Keys";
 import { SPEAKERS, type FixedLine, type Speaker, type VoiceProfile } from "../types";
@@ -36,11 +37,11 @@ const STATUS: Record<Status, { label: string; tone: Tone }> = {
 
 export function VoiceStudio() {
   const asked = new URLSearchParams(window.location.search).get("sekme");
-  type Tab = "script" | "workshop" | "pron" | "settings";
+  type Tab = "script" | "workshop" | "sfx" | "pron" | "settings";
   /* a link that names a tab opens it; otherwise the tab last looked at */
   const [kept, setKept] = useSticky<Tab>("voice.tab", "script");
   const [tab, setTabNow] = React.useState<Tab>(
-    asked === "ayarlar" ? "settings" : asked === "atolye" ? "workshop" : asked === "telaffuz" ? "pron" : asked === "foy" ? "script" : kept);
+    asked === "ayarlar" ? "settings" : asked === "atolye" ? "workshop" : asked === "efektler" ? "sfx" : asked === "telaffuz" ? "pron" : asked === "foy" ? "script" : kept);
   const setTab = (t: Tab) => { setTabNow(t); setKept(t); };
   return (
     <>
@@ -48,13 +49,13 @@ export function VoiceStudio() {
         sub="Uygulamanın kaydedilmesi gereken bütün cümleleri: her kelimenin satırları (İngilizce kelime, Türkçe anlamı, açıklama, Kuki'nin tekrarı) ve sahnelerle oyunların sabit cümleleri. ElevenLabs ile üretin ya da kendi kaydınızı yükleyin, dinleyip seçin. Seçilen kayıt bir sonraki yayınla telefona gider ve paketteki kaydın yerine çalar." />
       <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)} className="mb-6">
         <TabsList>
-          {([["script", "Föy", Mic], ["workshop", "Atölye", AudioLines], ["pron", "Telaffuz", BookA], ["settings", "Ses ayarları", KeyRound]] as const).map(([id, label, Icon]) => (
+          {([["script", "Föy", Mic], ["workshop", "Atölye", AudioLines], ["sfx", "Efektler", Sparkles], ["pron", "Telaffuz", BookA], ["settings", "Ses ayarları", KeyRound]] as const).map(([id, label, Icon]) => (
             <TabsTrigger key={id} value={id}><Icon />{label}</TabsTrigger>
           ))}
         </TabsList>
       </Tabs>
       {tab === "script" ? <Script onSettings={() => setTab("settings")} />
-        : tab === "workshop" ? <Workshop /> : tab === "pron" ? <Pronunciation /> : <Settings />}
+        : tab === "workshop" ? <Workshop /> : tab === "sfx" ? <SoundEffects /> : tab === "pron" ? <Pronunciation /> : <Settings />}
     </>
   );
 }
