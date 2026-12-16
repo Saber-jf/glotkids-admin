@@ -29,7 +29,7 @@ import { useKeys } from "../components/Keys";
 import { assetBlob } from "../blobs";
 import { codeOf, credits, newJobId, sfxGen, uploadAsset } from "../api";
 import { useSticky } from "../lib/sticky";
-import { zipStore } from "../zip";
+import { unzipStore, zipStore } from "../zip";
 import { isLadder, prepareSound } from "../lib/soundprep";
 import { SFX_GROUPS, SFX_LIST, type SfxSpec } from "../sfx";
 import type { Asset, SfxEntry } from "../types";
@@ -135,6 +135,7 @@ export function SoundEffects() {
       </div>
 
       <DownloadChosen />
+      <MoveAll />
     </div>
   );
 }
@@ -467,6 +468,111 @@ function DownloadChosen() {
         </div>
         {err && <Notice tone="bad">{err}</Notice>}
       </div>
+    </Panel>
+  );
+}
+
+/**
+ * FROM ONE PANEL TO ANOTHER (2026-12-16: the tries were made on the local
+ * panel, and the live one opened with 0/204). "Dışa aktar" writes one ZIP:
+ * every try of every sound as a file, and `efektler.json` -- each sound's
+ * tries, places, description and settings. "İçe aktar" on the other panel
+ * uploads the files and adds the entries. It only ADDS: a try already
+ * brought in (its file carries its first id in its name) is skipped, a place
+ * already filled here stays, and nothing is sent to the app by it.
+ */
+function MoveAll() {
+  const { db, importSfx, addAssetMeta } = useStore();
+  const [busy, setBusy] = React.useState<"" | "out" | "in">("");
+  const [said, setSaid] = React.useState<{ ok: boolean; text: string } | null>(null);
+  const [at, setAt] = React.useState<[number, number]>([0, 0]);
+  const file = React.useRef<HTMLInputElement>(null);
+  const takes = Object.values(db.sfx).reduce((n, e) => n + e.takes.length, 0);
+  const extOf = (a: Asset) => (a.mime?.includes("wav") ? "wav" : a.mime?.includes("mp4") || a.mime?.includes("m4a") || a.mime?.includes("aac") ? "m4a" : a.mime?.includes("ogg") ? "ogg" : "mp3");
+
+  const out = async () => {
+    setBusy("out"); setSaid(null);
+    try {
+      const ids = [...new Set(Object.values(db.sfx).flatMap((e) => e.takes.map((t) => t.asset)))];
+      const files: { name: string; data: Uint8Array }[] = [];
+      const names: Record<string, string> = {};
+      setAt([0, ids.length]);
+      for (const [i, id] of ids.entries()) {
+        const a = db.assets.find((x) => x.id === id);
+        if (!a) continue;                       // a try whose file is gone is not carried
+        names[id] = `sfx-${id}.${extOf(a)}`;
+        files.push({ name: `files/${names[id]}`, data: new Uint8Array(await (await assetBlob(a, "audio")).arrayBuffer()) });
+        setAt([i + 1, ids.length]);
+      }
+      const sfx = Object.fromEntries(Object.entries(db.sfx).map(([k, e]) => [k, {
+        prompt: e.prompt, duration: e.duration, influence: e.influence,
+        takes: e.takes.filter((t) => names[t.asset]), chosen: e.chosen.map((c) => (c && names[c] ? c : null)) }]));
+      const doc = new TextEncoder().encode(JSON.stringify({ kind: "glotkids-efektler", version: 1, names, sfx }));
+      const url = URL.createObjectURL(zipStore([{ name: "efektler.json", data: doc }, ...files]));
+      const el = document.createElement("a"); el.href = url; el.download = "glotkids-efektler-aktarim.zip"; el.click();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      setSaid({ ok: true, text: `${files.length} deneme tek dosyada indirildi (glotkids-efektler-aktarim.zip). Öteki panelde "İçe aktar" ile seçin.` });
+    } catch (e) { setSaid({ ok: false, text: (e as Error).message }); }
+    setBusy("");
+  };
+
+  const into = async (f: File | undefined) => {
+    if (!f) return;
+    setBusy("in"); setSaid(null);
+    try {
+      const parts = unzipStore(await f.arrayBuffer());
+      const head = parts.find((x) => x.name === "efektler.json");
+      if (!head) throw new Error("Bu ZIP panelin dışa aktardığı dosya değil (efektler.json yok).");
+      const doc = JSON.parse(new TextDecoder().decode(head.data)) as { kind?: string; names: Record<string, string>; sfx: Record<string, SfxEntry> };
+      if (doc.kind !== "glotkids-efektler") throw new Error("Bu dosya bir efekt aktarımı değil.");
+      /* a file already here (brought in before) is found by its name and not uploaded again */
+      const here = new Map(db.assets.filter((a) => a.kind === "audio").map((a) => [a.name, a.id]));
+      const todo = Object.entries(doc.names);
+      const now: Record<string, string> = {};
+      let up = 0, skipped = 0;
+      setAt([0, todo.length]);
+      for (const [i, [old, name]] of todo.entries()) {
+        const had = here.get(name);
+        if (had) { now[old] = had; skipped++; }
+        else {
+          const part = parts.find((x) => x.name === `files/${name}`);
+          if (part) {
+            const type = name.endsWith(".wav") ? "audio/wav" : name.endsWith(".m4a") ? "audio/mp4" : name.endsWith(".ogg") ? "audio/ogg" : "audio/mpeg";
+            const a = await uploadAsset(new Blob([part.data.slice().buffer], { type }), name);
+            addAssetMeta(a); now[old] = a.id; up++;
+          }
+        }
+        setAt([i + 1, todo.length]);
+      }
+      const known = new Set(SFX_LIST.map((x) => x.id));
+      const entries: Record<string, SfxEntry> = {};
+      for (const [id, e] of Object.entries(doc.sfx)) {
+        if (!known.has(id)) continue;
+        entries[id] = { prompt: e.prompt, duration: e.duration, influence: e.influence,
+          takes: e.takes.filter((t) => now[t.asset]).map((t) => ({ ...t, asset: now[t.asset]! })),
+          chosen: e.chosen.map((c) => (c && now[c] ? now[c]! : null)) };
+      }
+      importSfx(entries);
+      setSaid({ ok: true, text: `${Object.keys(entries).length} ses içe alındı: ${up} dosya yüklendi${skipped ? `, ${skipped} dosya zaten buradaydı` : ""}. Hiçbiri uygulamaya gönderilmedi; göndermek istediğiniz sesin altında "Uygulamaya gönder"e basın.` });
+    } catch (e) { setSaid({ ok: false, text: (e as Error).message }); }
+    setBusy("");
+    if (file.current) file.current.value = "";
+  };
+
+  return (
+    <Panel title="Başka bir panele taşı" icon={<Upload />}
+      description="Bu paneldeki bütün denemeler, seçili çeşitler ve tarifler tek dosyada dışa aktarılır; öteki panelde içe alınır. İçe almak yalnız ekler: burada olan hiçbir şey silinmez ya da değişmez.">
+      <div className="flex flex-wrap items-center gap-3">
+        <input ref={file} type="file" accept=".zip,application/zip" hidden data-testid="sfx-import-file" onChange={(ev) => void into(ev.target.files?.[0])} />
+        <Button variant="outline" disabled={!!busy || takes === 0} onClick={() => void out()} data-testid="sfx-export">
+          {busy === "out" ? <Spinner /> : <Download />}Dışa aktar ({takes} deneme)
+        </Button>
+        <Button variant="outline" disabled={!!busy} onClick={() => file.current?.click()} data-testid="sfx-import">
+          {busy === "in" ? <Spinner /> : <Upload />}İçe aktar
+        </Button>
+        {busy && at[1] > 0 && <span className="text-sm text-muted-foreground">{at[0]} / {at[1]} dosya</span>}
+      </div>
+      {said && <p className={cn("mt-3 text-sm", said.ok ? "text-success" : "text-destructive")} data-testid="sfx-move-said">{said.text}</p>}
     </Panel>
   );
 }

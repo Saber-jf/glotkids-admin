@@ -107,6 +107,10 @@ interface Store {
   addSfxTake: (id: string, t: Omit<SfxTake, "id" | "createdAt">) => void;
   removeSfxTake: (id: string, take: string) => void;
   chooseSfx: (id: string, slot: number, asset: string | null, count: number) => void;
+  /** sounds brought in from another panel's export: takes added (never one
+   *  whose file is already a take of that sound), a place filled only where
+   *  it is empty, a description kept only where none was typed here */
+  importSfx: (entries: Record<string, SfxEntry>) => void;
   /** send this sound's chosen takes to the app, or stop sending them */
   liveSfx: (id: string, on: boolean) => void;
   /** a chosen take's prepared file or level (null: forget it) */
@@ -498,6 +502,20 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const ready = Object.fromEntries(Object.entries(e.ready ?? {}).filter(([from]) => chosen.includes(from) && from !== asset
         && chosen.indexOf(from) === e.chosen.indexOf(from)));
       return { ...d, sfx: { ...d.sfx, [id]: { ...e, chosen, ready } } };
+    }),
+    importSfx: (entries) => setDb((d) => {
+      const sfx = { ...d.sfx };
+      for (const [id, inc] of Object.entries(entries)) {
+        const e = sfxOf({ ...d, sfx }, id);
+        const have = new Set(e.takes.map((t) => t.asset));
+        const takes = [...e.takes, ...inc.takes.filter((t) => !have.has(t.asset))];
+        const n = Math.max(e.chosen.length, inc.chosen.length);
+        const chosen = Array.from({ length: n }, (_, i) => e.chosen[i] ?? inc.chosen[i] ?? null);
+        sfx[id] = { ...e, takes, chosen,
+                    prompt: e.prompt ?? inc.prompt, duration: e.duration !== undefined ? e.duration : inc.duration,
+                    influence: e.influence ?? inc.influence };
+      }
+      return { ...d, sfx };
     }),
     liveSfx: (id, on) => setDb((d) => ({ ...d, sfx: { ...d.sfx, [id]: { ...sfxOf(d, id), live: on } } })),
     readySfx: (id, from, r) => setDb((d) => {

@@ -33,6 +33,25 @@ export function zipStore(files: { name: string; data: Uint8Array }[]): Blob {
   return new Blob([...parts, ...central, end].map((p) => p.slice().buffer), { type: "application/zip" });
 }
 
+/** the files of a ZIP written by `zipStore` (stored, sizes in each file's own
+ *  header): read back in order. Anything else -- a compressed ZIP, one made
+ *  by another program -- is refused rather than half-read. */
+export function unzipStore(buf: ArrayBuffer): { name: string; data: Uint8Array }[] {
+  const v = new DataView(buf), bytes = new Uint8Array(buf), dec = new TextDecoder();
+  const out: { name: string; data: Uint8Array }[] = [];
+  let at = 0;
+  while (at + 30 <= buf.byteLength && v.getUint32(at, true) === 0x04034b50) {
+    if (v.getUint16(at + 8, true) !== 0) throw new Error("Bu ZIP sıkıştırılmış; panelin kendi dışa aktardığı dosyayı seçin.");
+    const size = v.getUint32(at + 18, true), n = v.getUint16(at + 26, true), x = v.getUint16(at + 28, true);
+    const from = at + 30 + n + x;
+    if (from + size > buf.byteLength) throw new Error("ZIP yarım kalmış.");
+    out.push({ name: dec.decode(bytes.subarray(at + 30, at + 30 + n)), data: bytes.subarray(from, from + size) });
+    at = from + size;
+  }
+  if (!out.length) throw new Error("Bu bir ZIP dosyası değil.");
+  return out;
+}
+
 /** "dosya_adı, duygu, metin" rows: commas in the text are kept, the feeling may be empty */
 export interface Row { name: string; feeling: string; text: string; error: string; line: number }
 export function parseRows(source: string): Row[] {
