@@ -1,7 +1,8 @@
 import React from "react";
 import { CheckCircle2, Clapperboard, Gamepad2, Lock, LockOpen, Smartphone, TriangleAlert, XCircle } from "lucide-react";
 import { IconTile, Notice, PageHeader, Panel, Pill, Section } from "../components/common";
-import { inventoryConflicts, listBuilds, type Build, type TemplateInfo } from "../api";
+import { codeOf, inventoryConflicts, listBuilds, putInventory, type Build, type TemplateInfo } from "../api";
+import { Button } from "@/components/ui/button";
 import { useVocab } from "../vocab";
 import { ROLE_LABEL } from "../types";
 import { Card, CardContent } from "@/components/ui/card";
@@ -27,6 +28,7 @@ export function AppInventory() {
       <PageHeader title="Uygulama" />
       <Notice>Uygulama henüz envanterini göndermedi. Uygulamanın klasöründe <code>npm run inventory</code> çalıştırın;
         sunucu açılışta <code>app-inventory.json</code> dosyasını okur.</Notice>
+      <div className="mt-6"><TakeIn current={null} /></div>
     </>
   );
   const games = inv.templates.filter((t) => t.kind === "game");
@@ -40,6 +42,8 @@ export function AppInventory() {
         <Stat icon={<Gamepad2 />} tone="ok" value={`${open.length} açık · ${closed.length} kapalı`} label="oyun motoru" />
         <Stat icon={<Clapperboard />} tone="warn" value={String(inv.scenes.length)} label={`canlı sahne · ${inv.clips.length} paketlenmiş kayıt`} />
       </div>
+
+      <div className="mb-6"><TakeIn current={inv.app.build} /></div>
 
       {conflicts.length > 0 && (
         <Notice tone="warn" icon={<TriangleAlert />} className="mb-6">
@@ -147,5 +151,54 @@ function EngineCard({ t }: { t: TemplateInfo }) {
         </div>
       </CardContent>
     </Card>
+  );
+}
+
+/**
+ * A NEW BUILD'S INVENTORY, TAKEN IN FROM HERE (2026-12-16). The server learns
+ * what a build can play -- its engines and scenes, every sentence it says
+ * (the Föy's lines), the sounds it plays (Efektler) -- from the app's
+ * `app-inventory.json`. In development it reads the app's folder; the live
+ * server has no such folder, and until the file is handed over the panel
+ * shows the PREVIOUS build's sentences: new lines are not "missing", they are
+ * unknown. This is that hand-over, with the signed-in account -- no key to
+ * paste into a terminal.
+ */
+function TakeIn({ current }: { current: number | null }) {
+  const file = React.useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = React.useState(false);
+  const [said, setSaid] = React.useState<{ ok: boolean; text: string } | null>(null);
+  const take = async (f: File | undefined) => {
+    if (!f) return;
+    setBusy(true); setSaid(null);
+    try {
+      const doc = JSON.parse(await f.text()) as { app?: { build?: number }; lines?: unknown[] };
+      if (!doc?.app?.build) throw new Error("Bu dosya bir uygulama envanteri değil (app-inventory.json bekleniyor).");
+      const r = await putInventory(doc);
+      setSaid({ ok: true, text: `Sürüm ${doc.app.build} alındı${Array.isArray(doc.lines) ? ` · ${doc.lines.length} cümle` : ""}. ${r.text ?? ""} Sayfa yenileniyor…` });
+      setTimeout(() => window.location.reload(), 1800);
+    } catch (e) {
+      setSaid({ ok: false, text: codeOf(e) === "BUILD_IMMUTABLE"
+        ? "Bu sürümün envanteri zaten alınmış ve değiştirilemez. Yeni cümleler için uygulamanın sürüm numarası artmış olmalı."
+        : e instanceof SyntaxError ? "Dosya okunamadı: geçerli bir JSON değil." : (e as Error).message });
+    }
+    setBusy(false);
+    if (file.current) file.current.value = "";
+  };
+  return (
+    <Panel title="Yeni sürümün envanterini yükle" icon={<Smartphone />}
+           description="Uygulamanın yeni bir sürümü çıktığında, o sürümün cümleleri (Föy), oyunları ve sesleri (Efektler) panelde ancak envanteri yüklenince görünür.">
+      <div className="flex flex-wrap items-center gap-3 text-sm">
+        <input ref={file} type="file" accept=".json,application/json" hidden data-testid="inventory-file"
+               onChange={(ev) => void take(ev.target.files?.[0])} />
+        <Button disabled={busy} onClick={() => file.current?.click()} data-testid="inventory-upload">
+          {busy ? "Yükleniyor…" : "app-inventory.json seç ve yükle"}
+        </Button>
+        <span className="text-muted-foreground">
+          {current ? `Şu an bilinen en yeni sürüm: ${current}. ` : ""}Dosya uygulamanın klasöründe: <code>loplop/app-inventory.json</code>
+        </span>
+      </div>
+      {said && <p className={said.ok ? "mt-3 text-sm text-success" : "mt-3 text-sm text-destructive"} data-testid="inventory-said">{said.text}</p>}
+    </Panel>
   );
 }

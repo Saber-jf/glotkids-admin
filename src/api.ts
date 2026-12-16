@@ -366,6 +366,11 @@ export async function getInventory(): Promise<Inventory | null> {
   catch (e) { if (e instanceof ApiError && e.status === 404) return null; throw e; }
 }
 export const listBuilds = () => req<Build[]>("/inventory/builds");
+/** hand the server a build's inventory (the app's `app-inventory.json`): what
+ *  that build can play, its sentences and its sounds. A build already taken
+ *  in cannot be changed (409 `BUILD_IMMUTABLE`) */
+export const putInventory = (doc: unknown) =>
+  req<{ ok: boolean; text: string }>("/inventory", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(doc) });
 /** ids the app's inventory brought that the panel had already made (S12) */
 export const inventoryConflicts = () =>
   req<{ build?: number; at?: number; items: { kind: string; id: string }[] }>("/inventory/conflicts");
