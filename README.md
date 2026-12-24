@@ -18,7 +18,7 @@ npm run build
 - Sunucuda hesaplar açıksa (Supabase, 2026-10-22) panel e-posta koduyla, Google ya da Apple ile açılır. Yalnız yöneticiler listesindeki e-posta girer; başka bir hesap "yetki yok" ekranını görür.
 - Hesaplar kapalıysa, sunucu `ADMIN_TOKEN` ile açıldıysa panel bir kez anahtar sorar ve bu tarayıcıda saklar.
 - Resim, ses ve video adreslerinde anahtar değil, saatlik salt okunur bir medya belirteci olur; dosya baytları başlıkla alınır.
-- **Kullanıcılar** sayfası: hesaplar (arama, yedek özeti, engelle, yedeği sil, sil), yöneticiler (ekle/çıkar), işlem kaydı.
+- **Kullanıcılar** sayfası: hesaplar (arama, yedek özeti, ayrıntıda "Pro yap" / "Pro'yu kaldır", engelle, yedeği sil, sil), yöneticiler (ekle/çıkar), işlem kaydı.
 - Ayrıntı: `../loplop/docs/HESAPLAR.md`.
 
 ```bash

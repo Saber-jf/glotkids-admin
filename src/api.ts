@@ -572,6 +572,8 @@ export interface ProgressSummary { profiles: { label: string; stops: number; wor
 export interface Account {
   id: string; email: string; provider: string; createdAt: number; lastSignInAt: number | null; bannedUntil: number | null;
   admin: boolean; lastSeenAt: number | null;
+  /** Pro given from the panel, since when (2026-12-24); a purchase is RevenueCat's and is not seen here */
+  proSince: number | null;
   /** Apple's sign-in kept to revoke it when the account is deleted (2026-11-27) */
   appleKept: boolean;
   backup: { rev: number; bytes: number; updatedAt: number; device: string; summary: ProgressSummary } | null;
@@ -584,6 +586,7 @@ export const listAccounts = (page: number, perPage: number, q: string) =>
   req<{ users: Account[]; total: number | null; page: number; perPage: number }>(`/users?page=${page}&perPage=${perPage}&q=${enc(q)}`);
 export const getAccount = (id: string) => req<Account & { events: AuditEntry[] }>(`/users/${enc(id)}`);
 export const banAccount = (id: string, banned: boolean) => req<Account>(`/users/${enc(id)}/ban`, json("POST", { banned }));
+export const setAccountPro = (id: string, pro: boolean) => req<Account>(`/users/${enc(id)}/pro`, json("POST", { pro }));
 export const deleteAccount = (id: string) => req<{ ok: true }>(`/users/${enc(id)}`, { method: "DELETE" });
 export const deleteAccountProgress = (id: string) => req<{ ok: true; deleted: boolean }>(`/users/${enc(id)}/progress`, { method: "DELETE" });
 export const listAudit = (limit = 200) => req<AuditEntry[]>(`/audit?limit=${limit}`);

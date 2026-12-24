@@ -3,7 +3,8 @@
  *
  *   Ebeveynler    every Supabase account (the app's parents, and the admins,
  *                 marked): how they sign in, when they joined and were last
- *                 seen, the child's progress kept for them; ban, unban,
+ *                 seen, the child's progress kept for them; in its detail,
+ *                 GlotKids Pro given or taken back; ban, unban,
  *                 forget the progress, delete the account
  *   Yöneticiler   who may open this panel (one role): add by e-mail, remove
  *   İşlem kaydı   every change to an account or to the admins, by whom
@@ -12,9 +13,9 @@
  * accounts says how to set them up; the admins list can be written already.
  */
 import React from "react";
-import { Ban, CheckCircle2, KeyRound, ScrollText, Search, ShieldCheck, Trash2, UserPlus, Users } from "lucide-react";
+import { Ban, CheckCircle2, Crown, KeyRound, ScrollText, Search, ShieldCheck, Trash2, UserPlus, Users } from "lucide-react";
 import { addAdmin, setAdminPassword, ApiError, banAccount, codeOf, deleteAccount, deleteAccountProgress, getAccount, getMe, listAccounts, listAdmins, listAudit,
-         removeAdmin, type Account, type Admin, type AuditEntry, type Me } from "../api";
+         removeAdmin, setAccountPro, type Account, type Admin, type AuditEntry, type Me } from "../api";
 import { EmptyState, FormField, Loading, Modal, ModalActions, Notice, PageHeader, Pill, fmtSize } from "../components/common";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -26,7 +27,7 @@ const when = (t: number | null | undefined) => (t ? new Date(t).toLocaleString("
 const PROVIDER: Record<string, string> = { email: "E-posta kodu", google: "Google", apple: "Apple" };
 const ACTION: Record<string, string> = {
   "admin.add": "yönetici ekledi", "admin.remove": "yöneticilerden çıkardı", "admin.password": "şifre belirledi", "admin.rebind": "hesabı yeniden bağlandı",
-  "account.ban": "hesabı engelledi", "account.unban": "engeli kaldırdı", "account.delete": "hesabı sildi", "progress.delete": "yedeği sildi", "apple.consent_revoked": "Apple ile girişi durdurdu",
+  "account.ban": "hesabı engelledi", "account.unban": "engeli kaldırdı", "account.pro": "Pro yaptı", "account.unpro": "Pro'yu kaldırdı", "account.delete": "hesabı sildi", "progress.delete": "yedeği sildi", "apple.consent_revoked": "Apple ile girişi durdurdu",
 };
 
 export function UsersPage() {
@@ -107,6 +108,7 @@ function Accounts({ me }: { me: Me | null }) {
                       <TableCell className="font-medium">
                         <button type="button" className="underline-offset-2 hover:underline" onClick={() => setOpen(u.id)}>{u.email || u.id}</button>
                         {u.admin && <Pill tone="accent" className="ml-2">yönetici</Pill>}
+                        {u.proSince && <Pill tone="ok" className="ml-2" title="Panelden verildi">Pro</Pill>}
                       </TableCell>
                       <TableCell>{PROVIDER[u.provider] ?? u.provider}</TableCell>
                       <TableCell>{when(u.createdAt)}</TableCell>
@@ -140,7 +142,7 @@ function Accounts({ me }: { me: Me | null }) {
           <Button size="sm" variant="outline" disabled={page >= pages} onClick={() => setPage(page + 1)}>Sonraki</Button>
         </div>
       )}
-      {open && <AccountDetail id={open} onClose={() => setOpen(null)} />}
+      {open && <AccountDetail id={open} onClose={() => setOpen(null)} onChanged={load} />}
       {confirm && <ConfirmAccount {...confirm} onClose={() => setConfirm(null)}
         onDone={async () => {
           const u = confirm.user;
@@ -173,10 +175,18 @@ function ConfirmAccount({ kind, user, onClose, onDone }: { kind: "delete" | "pro
   );
 }
 
-function AccountDetail({ id, onClose }: { id: string; onClose: () => void }) {
+function AccountDetail({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void }) {
   const [d, setD] = React.useState<(Account & { events: AuditEntry[] }) | null>(null);
   const [error, setError] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  const [proError, setProError] = React.useState("");
   React.useEffect(() => { getAccount(id).then(setD, (e) => setError((e as Error).message)); }, [id]);
+  const setPro = async (pro: boolean) => {
+    setBusy(true); setProError("");
+    try { await setAccountPro(id, pro); setD(await getAccount(id)); onChanged(); }
+    catch (e) { setProError((e as Error).message); }
+    finally { setBusy(false); }
+  };
   return (
     <Modal title={d?.email ?? "Hesap"} onClose={onClose} wide>
       {error ? <Notice tone="bad">{error}</Notice> : !d ? <Loading /> : (
@@ -191,6 +201,18 @@ function AccountDetail({ id, onClose }: { id: string; onClose: () => void }) {
             <div><dt className="text-muted-foreground">Uygulamada son görülme</dt><dd>{when(d.lastSeenAt)}</dd></div>
             <div><dt className="text-muted-foreground">Durum</dt><dd>{d.bannedUntil ? "engelli" : "etkin"}{d.admin ? " · yönetici" : ""}</dd></div>
           </dl>
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4" data-testid="user-pro">
+            <div className="min-w-0 flex-1">
+              <h3 className="font-medium">GlotKids Pro</h3>
+              <p className="text-muted-foreground">{d.proSince
+                ? `Panelden verildi · ${when(d.proSince)}. Bu hesapla girilen her cihazda bütün oyunlar açık.`
+                : "Panelden verilmedi. Verilince bu hesapla girilen her cihazda bütün oyunlar açılır."}</p>
+              <p className="text-xs text-muted-foreground">Mağazadan satın alınan abonelik burada görünmez ve bu düğmeden etkilenmez.</p>
+              {proError && <p className="font-medium text-destructive">{proError}</p>}
+            </div>
+            <Button variant={d.proSince ? "outline" : "default"} disabled={busy} onClick={() => setPro(!d.proSince)} data-testid="user-pro-toggle">
+              {busy ? <Spinner data-icon="inline-start" /> : <Crown />}{d.proSince ? "Pro'yu kaldır" : "Pro yap"}</Button>
+          </div>
           <div>
             <h3 className="mb-2 font-medium">İlerleme yedeği</h3>
             {!d.backup ? <p className="text-muted-foreground">Yedek yok.</p> : (<>

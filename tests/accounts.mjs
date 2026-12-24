@@ -130,6 +130,18 @@ try {
   ok("yönetici işaretli", !!(await until(async () => /yönetici/.test(await p.$eval(`[data-testid="user-${BOSS}"]`, (e) => e.innerText)))));
   await typeInto(p, '[data-testid="users-search"]', "anne");
   ok("arama", !!(await until(async () => !(await p.$(`[data-testid="user-${BOSS}"]`)) && !!(await p.$('[data-testid="user-anne@ornek.test"]')))));
+  /* Pro, from the account's detail (2026-12-24) */
+  await p.evaluate(() => document.querySelector('[data-testid="user-anne@ornek.test"] button').click());
+  ok("ayrıntıda Pro kapalı", !!(await until(async () => /Panelden verilmedi/.test(await p.$eval('[data-testid="user-pro"]', (e) => e.innerText)))));
+  await click(p, '[data-testid="user-pro-toggle"]');
+  ok("Pro yapılır: ayrıntıda ve listede görünür", !!(await until(async () => /Panelden verildi/.test(await p.$eval('[data-testid="user-pro"]', (e) => e.innerText))
+     && /Pro/.test(await p.$eval('[data-testid="user-anne@ornek.test"]', (e) => e.innerText)))));
+  if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT });
+  await click(p, '[data-testid="user-pro-toggle"]');
+  ok("Pro kaldırılır", !!(await until(async () => /Panelden verilmedi/.test(await p.$eval('[data-testid="user-pro"]', (e) => e.innerText))
+     && !/Pro/.test(await p.$eval('[data-testid="user-anne@ornek.test"]', (e) => e.innerText)))));
+  await p.keyboard.press("Escape");
+  await until(async () => !(await p.$('[data-testid="user-pro"]')));
   await click(p, '[data-testid="ban-anne@ornek.test"]');
   ok("engellenir", !!(await until(async () => /engelli/.test(await p.$eval('[data-testid="user-anne@ornek.test"]', (e) => e.innerText)))));
   await click(p, '[data-testid="unban-anne@ornek.test"]');
